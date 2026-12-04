@@ -1,4 +1,3 @@
-
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, Plus, FileText, CheckCircle2, Clock, DollarSign, FileCheck,
@@ -267,6 +266,13 @@ export default function App() {
   const idsAnteriores = useRef<string[]>([]);
   const filaSincronizacao = useRef<Promise<void>>(Promise.resolve());
 
+  // PRESERVAÇÃO DA NAVEGAÇÃO
+  const listaProcessosRef = useRef<HTMLUListElement | null>(null);
+  const scrollRestaurado = useRef(false);
+
+  const [navegacaoRestaurada, setNavegacaoRestaurada] = useState(false);
+  const [dadosUsuarioId, setDadosUsuarioId] = useState<string | null>(null);
+
   // ESTADOS DA INTERFACE
   const [searchTerm, setSearchTerm] = useState('');
   const [filterClass, setFilterClass] = useState('TODOS');
@@ -315,13 +321,16 @@ export default function App() {
     };
   }, []);
 
-  // CARREGA OS PROCESSOS DO SUPABASE
+  // CARREGA OS PROCESSOS E RESTAURA A NAVEGAÇÃO
   useEffect(() => {
     if (!user) {
       setProcessos([]);
       setSelectedId(null);
       setDadosCarregados(false);
+      setDadosUsuarioId(null);
+      setNavegacaoRestaurada(false);
       idsAnteriores.current = [];
+      scrollRestaurado.current = false;
       return;
     }
 
@@ -329,7 +338,22 @@ export default function App() {
 
     const carregarProcessos = async () => {
       setDadosCarregados(false);
+      setDadosUsuarioId(null);
+      setNavegacaoRestaurada(false);
       setErroBanco('');
+      scrollRestaurado.current = false;
+
+      const chaveEstado = `gerenciador-processos-ui-${user.id}`;
+
+      let estadoSalvo: any = {};
+
+      try {
+        estadoSalvo = JSON.parse(
+          localStorage.getItem(chaveEstado) || '{}'
+        );
+      } catch {
+        estadoSalvo = {};
+      }
 
       const { data, error } = await supabase
         .from('processos')
@@ -350,15 +374,52 @@ export default function App() {
       setProcessos(lista);
 
       const anoAtual = String(new Date().getFullYear());
-      const anosDisponiveis = lista.map((p: any) => String(p.ano));
-      const anoInicial = anosDisponiveis.includes(anoAtual)
-        ? anoAtual
-        : (anosDisponiveis.sort((a: string, b: string) => Number(b) - Number(a))[0] || anoAtual);
+
+      const anosDisponiveis = lista.map(
+        (p: any) => String(p.ano)
+      );
+
+      const anoSalvo = String(estadoSalvo.selectedYear || '');
+
+      const anoInicial = anosDisponiveis.includes(anoSalvo)
+        ? anoSalvo
+        : anosDisponiveis.includes(anoAtual)
+          ? anoAtual
+          : anosDisponiveis.sort(
+              (a: string, b: string) => Number(b) - Number(a)
+            )[0] || anoAtual;
 
       setSelectedYear(anoInicial);
-      setSelectedId(lista.find((p: any) => String(p.ano) === anoInicial)?.id || null);
-      idsAnteriores.current = lista.map((p: any) => p.id);
 
+      const idSalvo = estadoSalvo.selectedId;
+
+      const processoSalvo = lista.find(
+        (p: any) =>
+          p.id === idSalvo &&
+          String(p.ano) === anoInicial
+      );
+
+      const processoInicial = processoSalvo ||
+        lista.find(
+          (p: any) => String(p.ano) === anoInicial
+        );
+
+      setSelectedId(processoInicial?.id || null);
+
+      setSearchTerm(estadoSalvo.searchTerm || '');
+      setFilterClass(estadoSalvo.filterClass || 'TODOS');
+
+      setStatusFilter(
+        STATUS_FILTROS[estadoSalvo.statusFilter]
+          ? estadoSalvo.statusFilter
+          : 'TODOS'
+      );
+
+      idsAnteriores.current = lista.map(
+        (p: any) => p.id
+      );
+
+      setDadosUsuarioId(user.id);
       setDadosCarregados(true);
     };
 
@@ -369,9 +430,119 @@ export default function App() {
     };
   }, [user]);
 
+  // RESTAURA A POSIÇÃO DA PÁGINA E DA LISTA
+  useEffect(() => {
+    if (
+      !user ||
+      !dadosCarregados ||
+      dadosUsuarioId !== user.id
+    ) {
+      return;
+    }
+
+    const chaveEstado = `gerenciador-processos-ui-${user.id}`;
+
+    let estadoSalvo: any = {};
+
+    try {
+      estadoSalvo = JSON.parse(
+        localStorage.getItem(chaveEstado) || '{}'
+      );
+    } catch {
+      estadoSalvo = {};
+    }
+
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo(
+        0,
+        Number(estadoSalvo.windowScrollY) || 0
+      );
+
+      if (listaProcessosRef.current) {
+        listaProcessosRef.current.scrollTop =
+          Number(estadoSalvo.listaScrollTop) || 0;
+      }
+
+      scrollRestaurado.current = true;
+      setNavegacaoRestaurada(true);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(frame);
+    };
+  }, [user, dadosCarregados, dadosUsuarioId]);
+
+  // SALVA AUTOMATICAMENTE A NAVEGAÇÃO
+  useEffect(() => {
+    if (
+      !user ||
+      !dadosCarregados ||
+      dadosUsuarioId !== user.id ||
+      !navegacaoRestaurada ||
+      !scrollRestaurado.current
+    ) {
+      return;
+    }
+
+    const chaveEstado = `gerenciador-processos-ui-${user.id}`;
+
+    const salvarEstado = () => {
+      try {
+        const estado = {
+          selectedYear,
+          selectedId,
+          searchTerm,
+          filterClass,
+          statusFilter,
+          windowScrollY: window.scrollY,
+          listaScrollTop:
+            listaProcessosRef.current?.scrollTop || 0
+        };
+
+        localStorage.setItem(
+          chaveEstado,
+          JSON.stringify(estado)
+        );
+      } catch (error) {
+        console.error(
+          'Não foi possível salvar a navegação:',
+          error
+        );
+      }
+    };
+
+    window.addEventListener('scroll', salvarEstado, true);
+    window.addEventListener('pagehide', salvarEstado);
+    window.addEventListener('beforeunload', salvarEstado);
+
+    salvarEstado();
+
+    return () => {
+      window.removeEventListener('scroll', salvarEstado, true);
+      window.removeEventListener('pagehide', salvarEstado);
+      window.removeEventListener('beforeunload', salvarEstado);
+    };
+  }, [
+    user,
+    dadosCarregados,
+    dadosUsuarioId,
+    navegacaoRestaurada,
+    selectedYear,
+    selectedId,
+    searchTerm,
+    filterClass,
+    statusFilter
+  ]);
+
   // GRAVA AUTOMATICAMENTE AS ALTERAÇÕES NO SUPABASE
   useEffect(() => {
-    if (!user || !dadosCarregados) return;
+    if (
+      !user ||
+      !dadosCarregados ||
+      dadosUsuarioId !== user.id
+    ) {
+      return;
+    }
 
     const listaAtual = [...processos];
 
@@ -414,7 +585,7 @@ export default function App() {
           'Não foi possível salvar os dados no banco: ' + error.message
         );
       });
-  }, [processos, user, dadosCarregados]);
+  }, [processos, user, dadosCarregados, dadosUsuarioId]);
 
   // ENTRAR NO SISTEMA
   const entrar = async (e: React.FormEvent) => {
@@ -471,7 +642,7 @@ export default function App() {
   };
 
   const selected = useMemo(
-    () => processosAno.find((p) => p.id === selectedId) || processosAno[0],
+    () => processosAno.find((p) => p.id === selectedId) || null,
     [processosAno, selectedId]
   );
 
@@ -661,7 +832,7 @@ export default function App() {
           p.objeto || '',
           p.unidDemandante || '',
           p.tipo || ''
-        ].some((f) => f.toLowerCase().includes(t)) &&
+        ].some((f) => String(f).toLowerCase().includes(t)) &&
         (filterClass === 'TODOS' ||
           p.classificacao === filterClass ||
           String(p.fonte || '').toUpperCase() === filterClass) &&
@@ -816,7 +987,12 @@ export default function App() {
     );
 
     setProcessos(rest);
-    setSelectedId(rest[0]?.id || null);
+
+    setSelectedId(
+      rest.find(
+        (p) => anoDoProcesso(p) === selectedYear
+      )?.id || null
+    );
   };
 
   const handlePrint = () => {
@@ -916,7 +1092,10 @@ export default function App() {
   }
 
   // AGUARDA O CARREGAMENTO DOS DADOS
-  if (!dadosCarregados) {
+  if (
+    !dadosCarregados ||
+    dadosUsuarioId !== user.id
+  ) {
     return (
       <div className={`min-h-screen flex flex-col items-center justify-center p-4 font-bold ${dark ? 'bg-[#0a0f1d] text-slate-300' : 'bg-slate-100 text-slate-700'}`}>
         <p>Carregando processos...</p>
@@ -1277,7 +1456,10 @@ export default function App() {
                 </p>
               </div>
 
-              <ul className="flex-1 overflow-y-auto scroll-thin pt-3 flex flex-col gap-2.5 pr-1">
+              <ul
+                ref={listaProcessosRef}
+                className="flex-1 overflow-y-auto scroll-thin pt-3 flex flex-col gap-2.5 pr-1"
+              >
                 {filtered.length === 0 ? (
                   <li className="text-center py-12 text-slate-400 text-xs font-bold">
                     Nenhum processo encontrado com esses termos.
