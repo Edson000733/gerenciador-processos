@@ -1,3 +1,4 @@
+
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Search, Plus, FileText, CheckCircle2, Clock, DollarSign, FileCheck,
@@ -52,27 +53,28 @@ const brl = (v: number | string) =>
     currency: 'BRL'
   }).format(Number(v) || 0);
 
+// Dados preenchidos exclusivamente no registro do empenho
 const emptyEmpenho = {
   numero: '',
   data: '',
   valor: '',
+  beneficiario: '',
+  cnpj: '',
+  telefone: '',
+  darfRetencao: '',
   documentoAnexo: ''
 };
 
+// Dados administrativos do processo
 const emptyProcesso = {
   processo: '',
   unidDemandante: 'Fac Odonto UG 153139',
   tipo: 'Consumo',
   requisitante: '',
-  beneficiario: '',
-  cnpj: '',
-  telefone: '',
   objeto: '',
   classificacao: 'CUSTEIO',
   fonte: 'Participativo',
-  modalidade: 'ATA',
-  valorBruto: '',
-  darfRetencao: ''
+  modalidade: 'ATA'
 };
 
 function Field({
@@ -346,11 +348,13 @@ export default function App() {
       }));
 
       setProcessos(lista);
+
       const anoAtual = String(new Date().getFullYear());
       const anosDisponiveis = lista.map((p: any) => String(p.ano));
       const anoInicial = anosDisponiveis.includes(anoAtual)
         ? anoAtual
         : (anosDisponiveis.sort((a: string, b: string) => Number(b) - Number(a))[0] || anoAtual);
+
       setSelectedYear(anoInicial);
       setSelectedId(lista.find((p: any) => String(p.ano) === anoInicial)?.id || null);
       idsAnteriores.current = lista.map((p: any) => p.id);
@@ -448,6 +452,7 @@ export default function App() {
       String(new Date().getFullYear()),
       ...processos.map((p) => anoDoProcesso(p))
     ])];
+
     return anos.sort((a, b) => Number(b) - Number(a));
   }, [processos]);
 
@@ -558,6 +563,8 @@ export default function App() {
     setIsNewOpen(true);
   };
 
+  // EDIÇÃO SOMENTE DOS DADOS ADMINISTRATIVOS DO PROCESSO
+  // Os dados financeiros e do fornecedor permanecem no registro existente.
   const openEditProcesso = () => {
     if (!selected) return;
 
@@ -568,50 +575,51 @@ export default function App() {
       unidDemandante: selected.unidDemandante || 'Fac Odonto UG 153139',
       tipo: selected.tipo || 'Consumo',
       requisitante: selected.requisitante || '',
-      beneficiario: selected.beneficiario,
-      cnpj: selected.cnpj || '',
-      telefone: selected.telefone || '',
       objeto: selected.objeto || '',
       classificacao: selected.classificacao,
       fonte: selected.fonte,
       modalidade: selected.modalidade,
-      empenho: selected.empenho || '',
-      valorBruto: selected.valorBruto
-        ? String(selected.valorBruto)
-        : '',
-      darfRetencao: selected.darfRetencao
-        ? String(selected.darfRetencao)
-        : ''
+      empenho: selected.empenho || ''
     });
 
     setIsNewOpen(true);
   };
 
+  // ABRE O FORMULÁRIO DE REGISTRO DO EMPENHO
   const openEmpenho = () => {
     if (!selected) return;
 
     setEmpForm({
       ...emptyEmpenho,
       data: hoje(),
-      valor: selected.valorBruto || ''
+      valor: selected.valorBruto
+        ? String(selected.valorBruto)
+        : '',
+      beneficiario: selected.beneficiario || '',
+      cnpj: selected.cnpj || '',
+      telefone: selected.telefone || '',
+      darfRetencao: selected.darfRetencao
+        ? String(selected.darfRetencao)
+        : ''
     });
 
     setIsEmpOpen(true);
   };
 
-  // REGISTRAR EMPENHO
+  // REGISTRAR EMPENHO E DADOS DO FORNECEDOR
   const registrarEmpenho = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!selected) return;
 
+    const valorBruto = parseFloat(empForm.valor) || 0;
+    const darfRetencao = parseFloat(empForm.darfRetencao) || 0;
+
     const item = {
       id: String(Date.now()),
       data: empForm.data,
       status: 'EMPENHADO',
-      descricao: `Nota de Empenho ${empForm.numero} emitida no valor de ${brl(
-        parseFloat(empForm.valor) || 0
-      )}.`,
+      descricao: `Nota de Empenho ${empForm.numero} emitida no valor de ${brl(valorBruto)}.`,
       documentoAnexo:
         empForm.documentoAnexo ||
         `Nota de Empenho nº ${empForm.numero}.pdf`
@@ -623,8 +631,11 @@ export default function App() {
           ? {
               ...p,
               empenho: empForm.numero,
-              valorBruto:
-                parseFloat(empForm.valor) || p.valorBruto,
+              beneficiario: empForm.beneficiario,
+              cnpj: empForm.cnpj,
+              telefone: empForm.telefone,
+              valorBruto,
+              darfRetencao,
               statusGeral: 'EMPENHADO',
               historico: [...p.historico, item]
             }
@@ -633,6 +644,7 @@ export default function App() {
     );
 
     setIsEmpOpen(false);
+    setEmpForm({ ...emptyEmpenho });
   };
 
   // FILTRAGEM
@@ -680,11 +692,16 @@ export default function App() {
             ? {
                 ...p,
                 ...novo,
+                // Preserva os dados do empenho e do fornecedor já registrados.
+                // A edição administrativa não altera valores financeiros.
                 empenho: p.empenho
                   ? novo.empenho || p.empenho
                   : p.empenho,
-                valorBruto: parseFloat(novo.valorBruto) || 0,
-                darfRetencao: parseFloat(novo.darfRetencao) || 0
+                beneficiario: p.beneficiario || '',
+                cnpj: p.cnpj || '',
+                telefone: p.telefone || '',
+                valorBruto: Number(p.valorBruto) || 0,
+                darfRetencao: Number(p.darfRetencao) || 0
               }
             : p
         )
@@ -704,8 +721,11 @@ export default function App() {
       id,
       ano: selectedYear,
       empenho: '',
-      valorBruto: parseFloat(novo.valorBruto) || 0,
-      darfRetencao: parseFloat(novo.darfRetencao) || 0,
+      beneficiario: '',
+      cnpj: '',
+      telefone: '',
+      valorBruto: 0,
+      darfRetencao: 0,
       statusGeral: 'ABERTURA',
       dataCriacao: hoje(),
       historico: [
@@ -955,7 +975,7 @@ export default function App() {
                 <td className="border border-slate-300 p-2">{p.tipo || '-'}</td>
                 <td className="border border-slate-300 p-2">{p.empenho || 'Pendente'}</td>
                 <td className="border border-slate-300 p-2">{p.requisitante || '-'}</td>
-                <td className="border border-slate-300 p-2">{p.beneficiario}</td>
+                <td className="border border-slate-300 p-2">{p.beneficiario || '-'}</td>
                 <td className="border border-slate-300 p-2">{p.objeto || '-'}</td>
                 <td className="border border-slate-300 p-2">{brl(p.valorBruto)}</td>
                 <td className="border border-slate-300 p-2 font-semibold">{p.statusGeral}</td>
@@ -1077,34 +1097,36 @@ export default function App() {
             </div>
           )}
 
-          {/* RESUMO MÉTRICAS - ADAPTÁVEL DARK/LIGHT */}
+          {/* RESUMO MÉTRICAS */}
           <section aria-label="Resumo" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-            <StatCard 
-              dark={dark} 
-              label="Valor Bruto" 
-              value={brl(totalBruto)} 
-              icon={DollarSign} 
-              colorDark="text-sky-400" 
+            <StatCard
+              dark={dark}
+              label="Valor Bruto"
+              value={brl(totalBruto)}
+              icon={DollarSign}
+              colorDark="text-sky-400"
               colorLight="text-sky-700"
-              glowColor="drop-shadow-[0_0_8px_rgba(56,189,248,0.4)]" 
+              glowColor="drop-shadow-[0_0_8px_rgba(56,189,248,0.4)]"
             />
-            <StatCard 
-              dark={dark} 
-              label="DARF / Retenção" 
-              value={brl(totalRet)} 
-              icon={AlertCircle} 
-              colorDark="text-rose-400" 
+
+            <StatCard
+              dark={dark}
+              label="DARF / Retenção"
+              value={brl(totalRet)}
+              icon={AlertCircle}
+              colorDark="text-rose-400"
               colorLight="text-rose-700"
-              glowColor="drop-shadow-[0_0_8px_rgba(251,113,133,0.4)]" 
+              glowColor="drop-shadow-[0_0_8px_rgba(251,113,133,0.4)]"
             />
-            <StatCard 
-              dark={dark} 
-              label="Valor Líquido" 
-              value={brl(totalBruto - totalRet)} 
-              icon={FileCheck} 
-              colorDark="text-emerald-400" 
+
+            <StatCard
+              dark={dark}
+              label="Valor Líquido"
+              value={brl(totalBruto - totalRet)}
+              icon={FileCheck}
+              colorDark="text-emerald-400"
               colorLight="text-emerald-700"
-              glowColor="drop-shadow-[0_0_8px_rgba(52,211,153,0.4)]" 
+              glowColor="drop-shadow-[0_0_8px_rgba(52,211,153,0.4)]"
             />
 
             <StatCard
@@ -1312,17 +1334,18 @@ export default function App() {
                           <div className="mt-1 flex flex-wrap gap-2 text-[10px]">
                             {item.unidDemandante && (
                               <span className={`px-1.5 py-0.5 rounded font-bold border ${
-                                dark 
-                                  ? 'bg-slate-900 text-sky-300 border-sky-500/40' 
+                                dark
+                                  ? 'bg-slate-900 text-sky-300 border-sky-500/40'
                                   : 'bg-sky-50 text-sky-800 border-sky-300'
                               }`}>
                                 {item.unidDemandante}
                               </span>
                             )}
+
                             {item.tipo && (
                               <span className={`px-1.5 py-0.5 rounded font-bold border ${
-                                dark 
-                                  ? 'bg-slate-900 text-slate-300 border-slate-700' 
+                                dark
+                                  ? 'bg-slate-900 text-slate-300 border-slate-700'
                                   : 'bg-slate-100 text-slate-700 border-slate-300'
                               }`}>
                                 {item.tipo}
@@ -1337,9 +1360,11 @@ export default function App() {
                             </div>
                           )}
 
-                          <div className={`mt-1 text-xs font-black truncate ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
-                            {item.beneficiario}
-                          </div>
+                          {item.beneficiario && (
+                            <div className={`mt-1 text-xs font-black truncate ${dark ? 'text-slate-100' : 'text-slate-900'}`}>
+                              {item.beneficiario}
+                            </div>
+                          )}
 
                           <div className={`mt-3 flex items-center justify-between text-[11px] pt-2 border-t ${
                             dark ? 'border-slate-800' : 'border-slate-200'
@@ -1349,7 +1374,7 @@ export default function App() {
                             </span>
 
                             <span className={`font-black ${
-                              done 
+                              done
                                 ? dark ? 'text-emerald-400' : 'text-emerald-700'
                                 : dark ? 'text-amber-400' : 'text-amber-700'
                             }`}>
@@ -1449,17 +1474,18 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2 mt-1">
                           {selected.unidDemandante && (
                             <span className={`text-xs font-bold px-2 py-0.5 rounded border ${
-                              dark 
-                                ? 'bg-blue-500/20 text-blue-300 border-blue-500/40' 
+                              dark
+                                ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
                                 : 'bg-blue-100 text-blue-900 border-blue-300'
                             }`}>
                               Unid: {selected.unidDemandante}
                             </span>
                           )}
+
                           {selected.tipo && (
                             <span className={`text-xs font-bold px-2 py-0.5 rounded border ${
-                              dark 
-                                ? 'bg-slate-800 text-slate-300 border-slate-700' 
+                              dark
+                                ? 'bg-slate-800 text-slate-300 border-slate-700'
                                 : 'bg-slate-200 text-slate-800 border-slate-300'
                             }`}>
                               Tipo: {selected.tipo}
@@ -1493,8 +1519,8 @@ export default function App() {
                         </div>
 
                         <div className={`text-2xl font-black ${
-                          dark 
-                            ? 'text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.3)]' 
+                          dark
+                            ? 'text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.3)]'
                             : 'text-emerald-700'
                         }`}>
                           {brl((selected.valorBruto || 0) - (selected.darfRetencao || 0))}
@@ -1502,7 +1528,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* BARRA DE PROGRESSO NEON / SOLIDA */}
+                    {/* BARRA DE PROGRESSO */}
                     <ol className="mt-6 grid grid-cols-7 gap-1.5" aria-label="Etapas do processo">
                       {ETAPAS.map((et, i) => (
                         <li
@@ -1512,8 +1538,8 @@ export default function App() {
                         >
                           <div className={`h-2 rounded-full ${
                             i <= etapaIdx
-                              ? dark 
-                                ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]' 
+                              ? dark
+                                ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.7)]'
                                 : 'bg-emerald-600'
                               : dark
                                 ? 'bg-slate-900 border border-slate-700'
@@ -1544,7 +1570,7 @@ export default function App() {
                       </span>
 
                       <div className={`text-xs font-black mt-0.5 ${dark ? 'text-white' : 'text-slate-900'}`}>
-                        {selected.beneficiario}
+                        {selected.beneficiario || 'Não informado'}
                       </div>
 
                       {selected.cnpj && (
@@ -1656,8 +1682,8 @@ export default function App() {
 
                             {h.documentoAnexo && (
                               <div className={`mt-2.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-bold ${
-                                dark 
-                                  ? 'bg-blue-500/20 border-blue-500/40 text-blue-300' 
+                                dark
+                                  ? 'bg-blue-500/20 border-blue-500/40 text-blue-300'
                                   : 'bg-blue-50 border-blue-300 text-blue-800'
                               }`}>
                                 <Paperclip className="w-3 h-3" aria-hidden="true" />
@@ -1809,37 +1835,6 @@ export default function App() {
             />
           )}
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              dark={dark}
-              id="n-ben"
-              label="Beneficiário *"
-              required
-              placeholder="FORNECEDOR ABC LTDA"
-              value={novo.beneficiario}
-              onChange={(e: any) => setNovo({ ...novo, beneficiario: e.target.value })}
-            />
-
-            <Field
-              dark={dark}
-              id="n-cnpj"
-              label="CNPJ"
-              placeholder="00.000.000/0001-00"
-              value={novo.cnpj}
-              onChange={(e: any) => setNovo({ ...novo, cnpj: e.target.value })}
-            />
-          </div>
-
-          <Field
-            dark={dark}
-            id="n-tel"
-            label="Telefone de Contato"
-            type="tel"
-            placeholder="(00) 00000-0000"
-            value={novo.telefone}
-            onChange={(e: any) => setNovo({ ...novo, telefone: e.target.value })}
-          />
-
           <Field
             dark={dark}
             id="n-obj"
@@ -1895,42 +1890,6 @@ export default function App() {
               <option value="IRP">IRP</option>
               <option value="Pregão">Pregão</option>
             </Field>
-          </div>
-
-          <div className={`p-3 rounded-lg border ${
-            dark 
-              ? 'bg-blue-950/40 border-blue-500/40' 
-              : 'bg-blue-50 border-blue-200'
-          }`}>
-            <p className={`text-[11px] font-bold mb-2 ${dark ? 'text-sky-300' : 'text-blue-900'}`}>
-              Valores (Opcionais no momento da abertura)
-            </p>
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                dark={dark}
-                id="n-bruto"
-                label="Valor Estimado (R$)"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0,00"
-                value={novo.valorBruto}
-                onChange={(e: any) => setNovo({ ...novo, valorBruto: e.target.value })}
-              />
-
-              <Field
-                dark={dark}
-                id="n-darf"
-                label="DARF / Retenção (R$)"
-                type="number"
-                step="0.01"
-                min="0"
-                placeholder="0,00"
-                value={novo.darfRetencao}
-                onChange={(e: any) => setNovo({ ...novo, darfRetencao: e.target.value })}
-              />
-            </div>
           </div>
 
           <div className="pt-3 flex justify-end gap-2">
@@ -2080,14 +2039,57 @@ export default function App() {
 
           <Field
             dark={dark}
+            id="e-beneficiario"
+            label="Beneficiário *"
+            required
+            placeholder="Nome da empresa"
+            value={empForm.beneficiario}
+            onChange={(e: any) => setEmpForm({ ...empForm, beneficiario: e.target.value })}
+          />
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field
+              dark={dark}
+              id="e-cnpj"
+              label="CNPJ"
+              placeholder="00.000.000/0001-00"
+              value={empForm.cnpj}
+              onChange={(e: any) => setEmpForm({ ...empForm, cnpj: e.target.value })}
+            />
+
+            <Field
+              dark={dark}
+              id="e-telefone"
+              label="Telefone de Contato"
+              type="tel"
+              placeholder="(00) 00000-0000"
+              value={empForm.telefone}
+              onChange={(e: any) => setEmpForm({ ...empForm, telefone: e.target.value })}
+            />
+          </div>
+
+          <Field
+            dark={dark}
             id="e-valor"
-            label="Valor Empenhado (R$)"
+            label="Valor Empenhado / Bruto (R$)"
             required
             type="number"
             step="0.01"
             min="0"
             value={empForm.valor}
             onChange={(e: any) => setEmpForm({ ...empForm, valor: e.target.value })}
+          />
+
+          <Field
+            dark={dark}
+            id="e-darf"
+            label="DARF / Retenção (R$)"
+            type="number"
+            step="0.01"
+            min="0"
+            placeholder="0,00"
+            value={empForm.darfRetencao}
+            onChange={(e: any) => setEmpForm({ ...empForm, darfRetencao: e.target.value })}
           />
 
           <Field
